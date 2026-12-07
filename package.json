@@ -68,7 +68,7 @@
     "url": "git+https://github.com/panphora/hyper-html-api.git"
   },
   "dependencies": {
-    "hyper-morph": "^1.7.0"
+    "hyper-morph": "^1.7.1"
   },
   "devDependencies": {
     "@panphora/clayjs": "^1.24.0",
