@@ -111,3 +111,20 @@ export class CodecRefused extends Error {
     this.code = code
   }
 }
+
+export class NewRowNeedsId extends Error {
+  constructor(path) {
+    super(`the row at "${path.join('.')}" has no id. Give every new row its own id that no other row uses, and keep the id of every row you send back.`)
+    this.name = 'NewRowNeedsId'
+    this.path = path
+  }
+}
+
+export class DuplicateRowId extends Error {
+  constructor(path, id, firstPath) {
+    super(`the row at "${path.join('.')}" uses the id "${id}", which the row at "${firstPath}" already uses. Give every row its own id.`)
+    this.name = 'DuplicateRowId'
+    this.path = path
+    this.id = id
+  }
+}

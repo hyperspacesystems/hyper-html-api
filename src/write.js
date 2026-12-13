@@ -1,6 +1,7 @@
 import cheerioAdapter from './adapters/cheerio.js'
 import { apply } from './engine/apply.js'
 import { extract } from './engine/extract.js'
+import { checkRowIds } from './engine/row-ids.js'
 import { findRulesIn } from './engine/rules-tag.js'
 import { guardAdapter } from './engine/write-policy.js'
 import { planWrite, withoutMeta } from './engine/write-plan.js'
@@ -27,6 +28,7 @@ import { withStaleMark } from './stale-mark.js'
 // which only a version 2 rules tag may use (default: the sheet codec).
 // options.version sets the rules version for caller-provided options.rules
 // (default '1'); the document's own rules tag always supplies its own.
+// options.strictRows (an agent's write): new rows, and rows given a new id, start blank; the write may not add a row without an id or repeat an id within a list (NewRowNeedsId, DuplicateRowId).
 export function writeDocument(load, src, data, options = {}) {
   const { token = 'api', codecs = { sheet } } = options
   const $ = load(src, { sourceCodeLocationInfo: true })
@@ -49,6 +51,10 @@ export function writeDocument(load, src, data, options = {}) {
   const plan = planWrite(cheerioAdapter, root, rules, data, { version, codecs })
   if (plan.unknownKeys.length || plan.unmatched.length) throw new WriteRejected(plan.unknownKeys, plan.unmatched)
   const opts = { templateAttr: 'cms-template', version, codecs }
+  const strict = options.strictRows === true
+  if (strict) opts.strictRows = true
+  const written = writtenRules(rules, data)
+  const before = strict ? extract(cheerioAdapter, root, written, { ...opts, allMatches: true }) : null
   const tracker = trackAdapter(cheerioAdapter)
   const guarded = guardAdapter(tracker)
   apply(guarded, root, rules, data, opts)
@@ -61,9 +67,10 @@ export function writeDocument(load, src, data, options = {}) {
   // serialization dropped throws instead of returning a false success. Only the
   // rules the payload names are re-extracted: a one-field write on a large page
   // pays for the field it wrote, not for every rule in the document.
-  const written = writtenRules(rules, data)
   const writtenRoot = load(html).root()
-  assertRoundTrip(written, data, extract(cheerioAdapter, writtenRoot, written, { ...opts, allMatches: true }), codecs)
+  const after = extract(cheerioAdapter, writtenRoot, written, { ...opts, allMatches: true })
+  assertRoundTrip(written, data, after, codecs)
+  if (strict) checkRowIds(before, after)
   const stale = hasComputedRules(cheerioAdapter, writtenRoot, rules, opts)
   const marked = html !== src && stale && hasComputedRules(cheerioAdapter, writtenRoot, rules, { ...opts, sheets: false })
   const out = marked ? withStaleMark(load, html) : html

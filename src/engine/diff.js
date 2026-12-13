@@ -1,4 +1,5 @@
 import { EmptyListInsert } from './errors.js'
+import { blankItem } from './blank.js'
 import { extract } from './extract.js'
 import { finalChildCombinatorLeft } from './rule-syntax.js'
 import { matchRows } from './row-match.js'
@@ -93,7 +94,10 @@ export function listDiff(adapter, parentCtx, selector, shape, newItems, trace, a
     placeGrownItems(adapter, finalNodes, fresh, parent, anchorIdx)
   }
 
-  writeItems(adapter, finalNodes, shape, newItems, trace, applyItem, opts)
+  const items = opts.strictRows && isPlainObject(shape)
+    ? newItems.map((item, i) => (isPlainObject(item) && (fresh[i] || renamed(item, oldValues[matches[i]])) ? blankItem(shape, item) : item))
+    : newItems
+  writeItems(adapter, finalNodes, shape, items, trace, applyItem, opts)
 
   // writeItems can replace a node (@outerHTML on the item itself) and updates
   // finalNodes in place, so this reports the nodes the list actually ended with.
@@ -438,4 +442,13 @@ function placeGrownItems(adapter, finalNodes, fresh, fallbackParent, fallbackIdx
     adapter.insertAt(parent, finalNodes[i], at)
     anchor = finalNodes[i]
   }
+}
+
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// A row the write gives a different id is a new row, even when matching reused an old element for it,
+// so it starts blank instead of keeping the old row's text.
+function renamed(item, old) {
+  if (!isPlainObject(old) || old.id == null || String(old.id).trim() === '') return false
+  return item.id != null && String(item.id).trim() !== '' && String(item.id) !== String(old.id)
 }

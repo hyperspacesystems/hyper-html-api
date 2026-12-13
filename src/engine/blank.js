@@ -41,3 +41,7 @@ export function blankData(rules, starting) {
   if (!isPlain(rules)) throw new TypeError('blankData: rules must be an object')
   return fill(rules, blankFor(rules), isPlain(starting) ? starting : {})
 }
+
+export function blankItem(shape, item) {
+  return fill(shape, blankFor(shape), item)
+}
