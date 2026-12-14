@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.18.0] - 2026-12-13
+
+### Changed
+- Agent writes to rows are strict: a new row, or a row given a new id, starts blank instead of copying another row's content, and a write may not add a row without an id or repeat an id in one list.
+
 ## [0.11.3] - 2026-10-17
 
 ### Changed
