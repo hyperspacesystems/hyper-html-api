@@ -44,9 +44,11 @@ function cellValue(cell) {
 
 // src/grid/codec/rules.js
 var RULE_KINDS = ["check", "list", "when", "scale", "chart"];
-var RULE_FIELDS = ["items", "source", "open", "test", "a", "b", "f", "style", "low", "mid", "high", "type", "title", "stacked", "series"];
-var RULE_FLAGS = /* @__PURE__ */ new Set(["open", "stacked"]);
+var RULE_FIELDS = ["items", "source", "open", "test", "a", "b", "f", "style", "low", "mid", "high", "type", "title", "stacked", "series", "x-title", "y-title", "labels", "legend", "colors"];
+var RULE_FLAGS = /* @__PURE__ */ new Set(["open", "stacked", "labels"]);
 var CHART_TYPES = ["column", "bar", "line", "area", "pie", "scatter"];
+var LEGEND_PLACES = ["top", "bottom", "left", "right", "none"];
+var MAX_SERIES_COLORS = 12;
 var STACKING = /* @__PURE__ */ new Set(["column", "bar", "area"]);
 var RULE_TESTS = {
   gt: ["a"],
@@ -114,7 +116,7 @@ function ruleProblem(rule) {
     allowed.add("test");
     problem = need("style", ...compared);
   } else if (rule.kind === "chart") {
-    allowed.add("source").add("type").add("title").add("stacked").add("series");
+    allowed.add("source").add("type").add("title").add("stacked").add("series").add("x-title").add("y-title").add("labels").add("legend").add("colors");
     if (chartBox(rule.range) === null) return "a chart's range is A1 or A1:B2, top-left cell first, within XFD and row 9999999, with no $";
     if (!text(rule.source)) return "a chart rule has no source";
     if (!CHART_TYPES.includes(rule.type)) return `unknown chart type ${JSON.stringify(rule.type)}`;
@@ -123,6 +125,17 @@ function ruleProblem(rule) {
     }
     if (rule.stacked !== void 0 && (rule.stacked !== true || !STACKING.has(rule.type))) problem = "stacked is true or absent, and only on a column, bar or area chart";
     if (rule.series !== void 0 && rule.series !== "rows") problem = "series is rows or absent";
+    for (const key of ["x-title", "y-title"]) {
+      if (rule[key] === void 0) continue;
+      if (rule.type === "pie") problem = "a pie chart has no axis titles";
+      else if (!text(rule[key]) || rule[key].length > MAX_TITLE_LENGTH || UNSAFE.test(rule[key])) problem = `an axis title is 1 to ${MAX_TITLE_LENGTH} characters with no carriage return, NUL or half a character`;
+    }
+    if (rule.labels !== void 0 && rule.labels !== true) problem = "labels is true or absent";
+    if (rule.legend !== void 0 && !LEGEND_PLACES.includes(rule.legend)) problem = `legend is one of ${LEGEND_PLACES.join(", ")}`;
+    if (rule.colors !== void 0) {
+      const colors = typeof rule.colors === "string" ? rule.colors.split(",") : [];
+      if (colors.length === 0 || colors.length > MAX_SERIES_COLORS || !colors.every((color) => COLOR.test(color))) problem = `colors is 1 to ${MAX_SERIES_COLORS} colors written #rrggbb, joined by commas`;
+    }
   } else if (rule.kind === "scale") {
     problem = need("low", "high");
     if (rule.mid !== void 0) allowed.add("mid");
@@ -130,7 +143,7 @@ function ruleProblem(rule) {
   }
   if (problem !== null) return problem;
   for (const key of Object.keys(rule)) if (!allowed.has(key)) return `${key} is not a field of a ${rule.kind} rule`;
-  for (const key of ["source", "test", "a", "b", "f", "style", "title"]) if (rule[key] !== void 0 && typeof rule[key] !== "string") return `${key} is text`;
+  for (const key of ["source", "test", "a", "b", "f", "style", "title", "x-title", "y-title", "legend", "colors"]) if (rule[key] !== void 0 && typeof rule[key] !== "string") return `${key} is text`;
   return null;
 }
 function copyRule(rule) {
@@ -163,12 +176,16 @@ function cellHtml(cell) {
   if (!cell) return EMPTY_CELL;
   if (typeof cell.text !== "string") throw new TypeError("grid codec: cell text must be a string");
   if (cell.hidden && cell.text !== "") throw new TypeError("grid codec: a hidden cell holds no text");
+  if (cell.spill && (cell.f !== void 0 || cell.colspan !== void 0 || cell.rowspan !== void 0 || cell.hidden)) {
+    throw new TypeError("grid codec: a filled cell holds no formula and is not in a merge");
+  }
   let attrs = "";
   if (cell.n) attrs += " n";
   if (cell.t) attrs += " t";
   if (cell.f !== void 0) attrs += attr("f", cell.f);
   if (cell.v !== void 0) attrs += attr("v", cell.v);
   if (cell.fmt !== void 0) attrs += attr("fmt", cell.fmt);
+  if (cell.spill) attrs += " spill";
   if (cell.colspan !== void 0) attrs += ` colspan="${count(cell.colspan, 2, "colspan")}"`;
   if (cell.rowspan !== void 0) attrs += ` rowspan="${count(cell.rowspan, 2, "rowspan")}"`;
   if (cell.hidden) attrs += " hidden";
@@ -349,6 +366,11 @@ function readCell(src, i) {
     i = cursor;
     bare = false;
   }
+  if (flag(src, i, " spill")) {
+    cell.spill = true;
+    i += 6;
+    bare = false;
+  }
   if (src.startsWith(' colspan="', i)) {
     cell.colspan = readCount(src, i + 10, 2);
     i = expect(src, cursor, '"');
@@ -375,6 +397,7 @@ function readCell(src, i) {
   const text2 = decode(src.slice(i, lt), TEXT_REFS, TEXT_DECODED, i);
   cursor = expect(src, lt, "</td>");
   if (cell.hidden && text2 !== "") miss("a hidden cell with text", i);
+  if (cell.spill && (cell.f !== void 0 || cell.colspan !== void 0 || cell.rowspan !== void 0 || cell.hidden)) miss("a filled cell with a formula or in a merge", i);
   if (bare && text2 === "") return null;
   return Object.assign({ text: text2 }, cell);
 }
@@ -699,6 +722,7 @@ function cellModel(adapter, td) {
   }
   const style = adapter.attr(td, "style");
   set("style", style === null ? void 0 : cleanText(style));
+  set("spill", has(adapter, td, "spill") && cell.f === void 0 && cell.colspan === void 0 && cell.rowspan === void 0 && !cell.hidden);
   return bare && cell.text === "" ? null : cell;
 }
 function rowModel(adapter, tr, frozen) {
@@ -790,7 +814,12 @@ var STYLE_PROPERTIES = [
   "border-top",
   "border-right",
   "border-bottom",
-  "border-left"
+  "border-left",
+  "font-family",
+  "font-size",
+  "vertical-align",
+  "writing-mode",
+  "text-orientation"
 ];
 var ALLOWED = new Set(STYLE_PROPERTIES);
 var VALUE = /^(?:[a-zA-Z0-9#%.,+ -]|(?:rgb|rgba|hsl|hsla)\([0-9.,%+ -]*\))+$/;
@@ -1199,7 +1228,7 @@ function fnv1a(text2, hash = OFFSET) {
 }
 var hex = (hash) => hash.toString(16).padStart(8, "0");
 function cellInput(cell) {
-  if (!cell || cell.hidden) return "";
+  if (!cell || cell.hidden || cell.spill) return "";
   return cell.f ?? cell.v ?? cell.text;
 }
 var columnId = (cols, index) => cols[index]?.id || `#${index}`;

@@ -31,7 +31,7 @@ rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 
 // ---------- read face: one tab, or a whole document ----------
-const FIXTURES = ['tiny', 'empty', 'escapes', 'formulas-formatted', 'merged', 'styled']
+const FIXTURES = ['tiny', 'empty', 'escapes', 'formulas-formatted', 'merged', 'styled', 'looks']
 for (const fixture of FIXTURES) {
   write(`sheet-read-${fixture}`, {
     html: doc(sec('s1', 'Budget', table(fixture))),
@@ -42,6 +42,12 @@ for (const fixture of FIXTURES) {
 }
 
 write('sheet-read-two-tabs', { html: TWO, face: 'read', expect: 'ok', note: 'the whole read of two tabs' })
+write('sheet-read-tab-look-and-region', {
+  html: doc(sec('s1', 'Budget', table('tiny')).replace('data-pos="V">', 'data-pos="V" tab-color="#4a90e2" tab-hidden="">') + '\n<script type="application/json" sheet-settings="">{"locale":"en-GB"}</script>'),
+  face: 'read',
+  expect: 'ok',
+  note: "a tab's color and hidden mark and the region block leave the read unchanged",
+})
 write('sheet-read-index', { html: TWO, face: 'read', expect: 'ok', query: { shape: 'index' }, note: 'the index shape lists tabs without their cells' })
 write('sheet-read-sheet-by-name', { html: TWO, face: 'read', expect: 'ok', query: { sheet: 'Styled' }, note: 'one tab selected by its name' })
 write('sheet-read-sheet-by-id', { html: TWO, face: 'read', expect: 'ok', query: { sheet: 's2' }, note: 'one tab selected by its id' })

@@ -7,7 +7,7 @@ import { extract } from '../src/engine/index.js'
 import { sheet, QueryRefused, grid } from '../src/codecs/sheet.js'
 import { CodecRefused } from '../src/engine/errors.js'
 
-const FIXTURES = ['tiny', 'empty', 'escapes', 'formulas-formatted', 'merged', 'styled']
+const FIXTURES = ['tiny', 'empty', 'escapes', 'formulas-formatted', 'merged', 'styled', 'looks']
 const RULES = { sheets: '[items=sheets]@codec(sheet)' }
 const table = (name) => readFileSync(new URL(`./fixtures/sheet/${name}.html`, import.meta.url), 'utf8').trimEnd()
 const section = (id, name, body) => `<section item data-id="${id}" data-pos="V"><h2 bind="name">${name}</h2>${body}</section>`
@@ -32,7 +32,27 @@ test('the tree route and the byte route read every fixture the same', () => {
     assert.equal(calls, 1, `${name}: the byte route ran ${calls} times`)
     compared += 1
   }
-  assert.equal(compared, 6)
+  assert.equal(compared, 7)
+})
+
+// Bug: the codec copy refused a filled cell or a chart option on the byte route and dropped it on
+// the tree route, so the two routes disagreed and the data API answered differently by host.
+test('a filled cell and the chart options read the same on both routes', () => {
+  const looks = table('looks')
+  const tree = read(documentOf(section('s1', 'Looks', looks)))
+  assert.deepEqual(read(documentOf(section('s1', 'Looks', looks)), { region: () => looks }), tree)
+  assert.equal(grid.gridModel(looks, 0).rows[2].cells[0].spill, true)
+  assert.equal(grid.gridModel(looks, 0).rules[0].legend, 'bottom')
+})
+
+// Bug: a tab's look or the region block made the workbook unreadable to the data API.
+test('a tab look and the region block leave the read unchanged', () => {
+  const plain = read(documentOf(section('s1', 'Budget', table('tiny'))))
+  const dressed = documentOf(
+    section('s1', 'Budget', table('tiny')).replace('data-pos="V">', 'data-pos="V" tab-color="#4a90e2" tab-hidden="">'),
+    '<script type="application/json" sheet-settings="">{"locale":"en-GB"}</script>',
+  )
+  assert.deepEqual(read(dressed), plain)
 })
 
 test('the byte route reads what lane A reads', () => {
