@@ -122,14 +122,16 @@ function readWordOrRef(src, start) {
 function readNumber(src, start) {
   const match = NUMBER.exec(src.slice(start));
   const end = start + match[0].length;
-  if (src[end] === ":" && isDigit(src[end + 1])) {
-    const row = ROW.exec(src.slice(end + 1));
-    const rowEnd = end + 1 + row[0].length;
+  const absRow = src[end + 1] === "$";
+  const digits = end + 1 + (absRow ? 1 : 0);
+  if (src[end] === ":" && isDigit(src[digits])) {
+    const row = ROW.exec(src.slice(digits));
+    const rowEnd = digits + row[0].length;
     return {
       tokens: [
         { type: "row", sheet: null, row: Number(match[0]), absRow: false, start, end },
         { type: "punct", value: ":", start: end, end: end + 1 },
-        { type: "row", sheet: null, row: Number(row[0]), absRow: false, start: end + 1, end: rowEnd }
+        { type: "row", sheet: null, row: Number(row[0]), absRow, start: end + 1, end: rowEnd }
       ],
       next: rowEnd
     };

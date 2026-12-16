@@ -1033,6 +1033,17 @@ function withExtras(sheetId, row, cols, extras) {
     }
     cells[c] = next;
   });
+  const filled = typeof extras.filled === "function" ? extras.filled(sheetId, row.id) : void 0;
+  if (filled !== void 0 && filled.length > 0) {
+    cells ??= row.cells.slice();
+    const at = new Map(cols.map((col, c) => [col.id, c]));
+    for (const [colId, cell] of filled) {
+      const c = at.get(colId);
+      if (c === void 0) continue;
+      while (cells.length < c) cells.push(null);
+      cells[c] = cell;
+    }
+  }
   return cells ? { ...row, cells } : row;
 }
 var listed = (part) => Array.isArray(part) ? part : [...part?.added ?? [], ...part?.removed ?? [], ...part?.changed ?? []];
