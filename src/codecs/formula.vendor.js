@@ -556,6 +556,21 @@ function lossy(bound, after) {
     return gone(ref.r0, sheet.rowAt) || gone(ref.r1, sheet.rowAt) || gone(ref.c0, sheet.colAt) || gone(ref.c1, sheet.colAt);
   });
 }
+function skeletonOf(f) {
+  const src = f.slice(1);
+  const parsed = parse(src);
+  if (parsed.error) return null;
+  const spans = parsed.refs.map((node) => node.span);
+  for (const token of tokenize(src)) if (token.type === "err" && token.code === "#REF!") spans.push([token.start, token.end]);
+  spans.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let at = 0;
+  for (const [start, end] of spans) {
+    out += src.slice(at, start) + "";
+    at = end;
+  }
+  return out + src.slice(at);
+}
 function slotsOf(f, homeId, frame) {
   const bound = bind(f, homeId, frame);
   if (bound === null) return null;
@@ -746,6 +761,7 @@ export {
   print,
   restoreSlots,
   shiftRows,
+  skeletonOf,
   slotsOf,
   standard,
   tokenize,
