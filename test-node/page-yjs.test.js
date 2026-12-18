@@ -4,7 +4,7 @@ import * as cheerio from 'cheerio'
 import { readFileSync } from 'node:fs'
 import { readYValue, writeYValue, projection } from '@panphora/clayjs/page/yjs'
 import { migrateHybridValues } from '../node_modules/@panphora/clayjs/src/page/ybind/migrate.js'
-import { readPageDocument, writePageDocument, PageWriteRefused } from '../src/page.js'
+import { readPageDocument, writePageDocument, PageWriteRefused, isPageBody } from '../src/page.js'
 import { writeDocument } from '../src/write.js'
 import { WriteRefused } from '../src/engine/errors.js'
 
@@ -12,6 +12,7 @@ const load = cheerio.load
 const rules = { title: 'article h1', body: 'article p', other: '#other' }
 const codec = { readYValue, writeYValue, projection }
 const { renderBlocks } = projection
+const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 
 async function fixture() {
   const value = migrateHybridValues([{ blocks: {
@@ -195,4 +196,61 @@ test('existing table cells and board cards update through the codec', async () =
   assert.equal(fresh.blocks.board.cards.card.title, 'Updated card')
   assert.equal($('article table td').text(), 'Updated cell')
   assert.equal($('article section[data-type="board"] li').text(), 'Updated card')
+})
+
+
+test('a page body writes the whole page as ordered blocks and returns them', async () => {
+  const { html, revision, blocks } = await fixture()
+  const written = await writePageDocument(load, html, { page: { blocks: [
+    { id: 'body', ...without(blocks.body, 'pos'), c: 'Body first' },
+    { t: 'paragraph', c: 'Added' },
+    { id: 'heading', ...without(blocks.heading, 'pos') },
+  ] } }, { rules, codec, expectedRevision: revision })
+  const order = Object.entries(written.blocks).sort(([, a], [, b]) => (a.pos < b.pos ? -1 : 1)).map(([, block]) => block.c)
+  assert.deepEqual(order, ['Body first', 'Added', 'Original'])
+  const read = await readPageDocument(load, written.html, { rules, codec })
+  assert.equal(read.revision, written.revision)
+  assert.deepEqual(read.blocks, written.blocks)
+  const $ = load(written.html)
+  assert.deepEqual($('article').children().map((_, node) => $(node).text()).get(), ['Body first', 'Added', 'Original'])
+  assert.equal($('#other').text(), 'Outside')
+  assert.ok(written.html.startsWith('<!doctype html>\r\n<html><head><title>Keep</title>'))
+})
+
+test('a page body that removes a block and one that changes nothing', async () => {
+  const { html, revision, blocks } = await fixture()
+  const same = await writePageDocument(load, html, { page: { blocks: [{ id: 'heading', ...without(blocks.heading, 'pos') }, { id: 'body', ...without(blocks.body, 'pos') }] } }, { rules, codec, expectedRevision: revision })
+  assert.equal(same.html, html)
+  assert.equal(same.revision, revision)
+  const removed = await writePageDocument(load, html, { page: { blocks: [{ id: 'heading', ...without(blocks.heading, 'pos') }] } }, { rules, codec, expectedRevision: revision })
+  assert.deepEqual(Object.keys(removed.blocks), ['heading'])
+  assert.equal(load(removed.html)('article p').length, 0)
+})
+
+test('a malformed or stale page body refuses before writing', async () => {
+  const { html, revision, blocks } = await fixture()
+  const refused = (data, expectedRevision = revision) => assert.rejects(writePageDocument(load, html, data, { rules, codec, expectedRevision }), PageWriteRefused)
+  await refused({ page: { blocks: 'nope' } })
+  await refused({ page: { blocks: [], extra: true } })
+  await refused({ page: { blocks: [{ id: 'missing', t: 'paragraph', c: 'x' }] } })
+  await refused({ page: { blocks: [] } })
+  await assert.rejects(writePageDocument(load, html, { page: { blocks: [{ id: 'heading', ...without(blocks.heading, 'pos') }] } }, { rules, codec, expectedRevision: 'stale' }), { code: 'revision-stale' })
+  assert.equal(isPageBody({ title: 'x' }), false)
+  assert.equal(isPageBody({ page: { blocks: [] }, title: 'x' }), false)
+  assert.equal(isPageBody({ page: { blocks: [] } }), true)
+  assert.equal(isPageBody({ page: { blocks: [] } }, { page: 'article h1' }), false)
+})
+
+test('a page with no rules tag reads blocks only and takes a page body', async () => {
+  const { html, revision, blocks } = await fixture()
+  await assert.rejects(readPageDocument(load, html, { codec }), { name: 'NoRulesTag' })
+  const read = await readPageDocument(load, html, { codec, blocksOnly: true })
+  assert.deepEqual(read, { data: null, blocks, revision })
+  const written = await writePageDocument(load, html, { page: { blocks: [{ id: 'heading', ...without(blocks.heading, 'pos'), c: 'Renamed' }] } }, { codec, expectedRevision: revision })
+  assert.equal(load(written.html)('article h1').text(), 'Renamed')
+})
+
+test('a rules field named page keeps a page-shaped body as data', async () => {
+  const { html, revision } = await fixture()
+  await assert.rejects(writePageDocument(load, html, { page: { blocks: [] } }, { rules: { page: 'article h1' }, codec, expectedRevision: revision }))
 })

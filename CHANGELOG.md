@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `writePageDocument` takes a page body, `{ page: { blocks } }`, that writes the whole Block editor page as an ordered list of blocks (needs a ClayJS codec whose `writeYValue` takes `blocks`). `isPageBody(body, rules)` tells it from data by the same rule as `isPatchBody`: a page body only when the rules have no top level `page` key.
+- `readPageDocument(..., { blocksOnly: true })` reads a page's blocks and revision without data, so a Block editor page with no rules tag can be read.
+
 ## [0.18.0] - 2026-12-13
 
 ### Changed

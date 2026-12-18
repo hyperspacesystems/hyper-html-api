@@ -283,23 +283,56 @@ function proposedBlocks(blocks, changes) {
 function codecError(error) {
   if (error?.code === 'missing-revision') return new PageWriteRefused('revision-required', error.message)
   if (error?.code === 'stale-revision') return new PageWriteRefused('revision-stale', error.message)
+  if (error?.code === 'unsupported-move') return new PageWriteRefused('invalid-content', error.message)
   if (error?.name === 'YDecodeError') {
     return new PageWriteRefused('invalid-content', error.message)
   }
   return error
 }
 
+// options.blocksOnly reads the page's blocks and revision without data, so a page with no
+// rules tag can be read (data is null).
 export async function readPageDocument(load, html, options = {}) {
   const $ = load(html, { sourceCodeLocationInfo: true })
   const nodes = pageNodes($)
-  if (!nodes) return { data: projectData(load, html, options), blocks: null, revision: null }
+  if (!nodes) return { data: options.blocksOnly ? null : projectData(load, html, options), blocks: null, revision: null }
   const projection = options.codec?.projection
   if (!projection) throw new TypeError('A page codec.projection is required')
   if (typeof options.codec?.readYValue !== 'function') refuse('A page codec is required')
   let page
   try { page = await options.codec.readYValue(valueOf($, nodes.tag)) } catch (error) { throw codecError(error) }
+  if (options.blocksOnly) return { data: null, blocks: page.blocks, revision: page.revision }
   const aligned = withArticle(load, html, projectionOf(load, page.blocks, projection))
   return { data: projectData(load, aligned, options), blocks: page.blocks, revision: page.revision }
+}
+
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// A page body, { page: { blocks } }, sends the whole Block editor page as an ordered list of
+// blocks instead of data shaped by the rules: a listed id keeps its block, a block with no id is
+// new, and a block left out is removed. The same rule as isPatchBody: it is a page body only when
+// the document's rules have no top level key named `page`.
+export function isPageBody(data, rules) {
+  if (!plain(data) || Object.keys(data).length !== 1 || !plain(data.page)) return false
+  return !(plain(rules) && Object.prototype.hasOwnProperty.call(rules, 'page'))
+}
+
+function rulesOrNull($, options) {
+  try { return rulesOf($, options) } catch { return null }
+}
+
+async function writePageBlocks(load, $, html, nodes, value, page, body, projection, codec) {
+  if (Object.keys(body).length !== 1 || !Array.isArray(body.blocks)) refuse('A page body is { page: { blocks: [...] } }')
+  let written
+  try { written = await codec.writeYValue(value, { expectedRevision: page.revision, blocks: body.blocks }) } catch (error) { throw codecError(error) }
+  if (!Object.keys(written.updates).length) return { html, revision: page.revision, blocks: page.blocks }
+  const after = projectionOf(load, written.blocks, projection)
+  const article = $(nodes.article)
+  article.html(after.html)
+  article.attr('data-rev', after.rev)
+  $(nodes.tag).text(JSON.stringify(written.value).replace(/</g, '\\u003c'))
+  const replacements = [{ node: nodes.article, text: $.html(nodes.article) }, { node: nodes.tag, text: $.html(nodes.tag) }]
+  return { html: splice(html, replacements), revision: written.revision, blocks: written.blocks }
 }
 
 export async function writePageDocument(load, html, data, options = {}) {
@@ -319,6 +352,7 @@ export async function writePageDocument(load, html, data, options = {}) {
   if (page.revision !== options.expectedRevision) {
     throw new PageWriteRefused('revision-stale', 'The page revision has changed')
   }
+  if (isPageBody(data, rulesOrNull($, options))) return writePageBlocks(load, $, html, nodes, value, page, data.page, projection, options.codec)
   const before = projectionOf(load, page.blocks, projection)
   const aligned = withArticle(load, html, before)
   const candidate = writeDocument(load, aligned, data, options)
@@ -349,5 +383,5 @@ export async function writePageDocument(load, html, data, options = {}) {
   if (changes.length) tag.text(JSON.stringify(written.value).replace(/</g, '\\u003c'))
   const replacements = [{ node: nextNodes.article, text: next$.html(nextNodes.article) }]
   if (changes.length) replacements.push({ node: nextNodes.tag, text: next$.html(nextNodes.tag) })
-  return { html: splice(candidate.html, replacements), revision: written.revision }
+  return { html: splice(candidate.html, replacements), revision: written.revision, blocks: written.blocks }
 }
