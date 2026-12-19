@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-19
+
 ### Added
 - `writePageDocument` takes a page body, `{ page: { blocks } }`, that writes the whole Block editor page as an ordered list of blocks (needs a ClayJS codec whose `writeYValue` takes `blocks`). `isPageBody(body, rules)` tells it from data by the same rule as `isPatchBody`: a page body only when the rules have no top level `page` key.
 - `readPageDocument(..., { blocksOnly: true })` reads a page's blocks and revision without data, so a Block editor page with no rules tag can be read.
+
+### Fixed
+- The sheet codec reads workbooks with tab colors, hidden tabs and a `sheet-settings` region block, and reads array formula filled cells (`spill`), cell font, size, vertical alignment and rotation styles, and chart options (`x-title`, `y-title`, `labels`, `legend`, `colors`) the same way on the byte route and the tree route. Filled cells return their values on reads and count as empty input in row digests.
 
 ## [0.18.0] - 2026-12-13
 
