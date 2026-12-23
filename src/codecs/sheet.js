@@ -10,7 +10,8 @@
 //   none                         -> [{ id, name, cols, rows, stale? }]   every tab
 //   { shape: 'index' }           -> [{ id, name, rows, cols, frozenRows }]
 //   { sheet }                    -> { id, name, cols, rows, stale? }     one tab
-//   { sheet?, range, render? }   -> { sheet, range, values } or { sheet, range, cols, rows }
+//   { sheet?, range, render? }   -> { sheet, range, values, stale? } or { sheet, range, cols, rows, stale? }
+// `stale` is true on a tab whose results wait for a calculation, and left out otherwise.
 // ctx.view === 'digest'          -> [{ id, name, cols, rows }]          for the data loss guard:
 //                                    cols names the column behind each row digest's mask bits
 // `sheet` matches a tab's name first, then its id; a range with no sheet reads the first tab.
@@ -94,7 +95,8 @@ function read(adapter, node, ctx = {}) {
   if (query.shape === 'index') return tabs.map(({ id, name, sheet }) => ({ id, name, ...tabIndex(sheet) }))
   if (query.range !== undefined) {
     const tab = pickTab(tabs, query.sheet)
-    return { sheet: tab.name, range: query.range, ...readRange(tab.sheet, query.range, query.render ?? 'values') }
+    const cut = readRange(tab.sheet, query.range, query.render ?? 'values')
+    return { sheet: tab.name, range: query.range, ...cut, ...(tab.sheet.stale ? { stale: true } : {}) }
   }
   if (query.sheet !== undefined) {
     const { id, name, sheet } = pickTab(tabs, query.sheet)

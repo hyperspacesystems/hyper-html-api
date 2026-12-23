@@ -15,6 +15,7 @@ const TAG = '<script type="application/json" data-rules-name="api" data-rules-ve
 const sec = (id, name, body) => `<section item data-id="${id}" data-pos="V"><h2 bind="name">${name}</h2>${body}</section>`
 const doc = (inner, { before = '', tag = TAG } = {}) => `<!DOCTYPE html>\n<html><head>${tag}</head><body><h1>Book</h1>${before}<main sap data-rev="12"><div items="sheets">\n${inner}\n</div></main></body></html>\n`
 const TWO = doc(sec('s1', 'Budget', table('tiny')) + '\n' + sec('s2', 'Styled', table('styled')))
+const STALE = TWO.replace(/<table grid([^>]*)>/, '<table grid$1 stale>')
 const EDITED = table('tiny').replace(/(<td[^>]*>)([^<]*)(<\/td>)/, '$1<b>$2</b>$3')
 
 function write(name, { html, face, expect, note, query, view, data }) {
@@ -55,6 +56,9 @@ write('sheet-read-range-values', { html: TWO, face: 'read', expect: 'ok', query:
 write('sheet-read-range-formulas', { html: TWO, face: 'read', expect: 'ok', query: { sheet: 'Budget', range: 'A1:C3', render: 'formulas' }, note: 'render formulas adds f beside v' })
 write('sheet-read-range-cells', { html: TWO, face: 'read', expect: 'ok', query: { sheet: 'Budget', range: 'A1:C3', render: 'cells' }, note: 'render cells adds the cell attributes' })
 write('sheet-read-range-first-tab', { html: TWO, face: 'read', expect: 'ok', query: { range: 'B2' }, note: 'a range with no sheet reads the first tab' })
+write('sheet-read-range-stale', { html: STALE, face: 'read', expect: 'ok', query: { sheet: 'Budget', range: 'C2:C3' }, note: 'a range of a tab whose results wait for a calculation says so' })
+write('sheet-read-range-stale-cells', { html: STALE, face: 'read', expect: 'ok', query: { sheet: 'Budget', range: 'C2:C3', render: 'cells' }, note: 'the cells of a waiting tab say so too' })
+write('sheet-read-range-beside-stale', { html: STALE, face: 'read', expect: 'ok', query: { sheet: 'Styled', range: 'A1:B2' }, note: 'a tab beside a waiting one does not' })
 write('sheet-read-digest', { html: TWO, face: 'read', expect: 'ok', view: 'digest', note: 'the digest view is stable per host' })
 write('sheet-read-unknown-sheet', { html: TWO, face: 'read', expect: 'error', query: { sheet: 'Nope' }, note: 'a tab that is not there is refused' })
 write('sheet-read-bad-range', { html: TWO, face: 'read', expect: 'error', query: { sheet: 'Budget', range: 'A0' }, note: 'row 0 is not a range' })

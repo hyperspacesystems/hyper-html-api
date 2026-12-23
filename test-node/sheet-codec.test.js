@@ -107,6 +107,14 @@ test('a range renders as values, formulas and cells', () => {
   assert.ok(Array.isArray(single.values))
 })
 
+test('a range of a tab that waits for a calculation says so, in every render', () => {
+  const html = twoTabs().replace(/<table grid([^>]*)>/, '<table grid$1 stale>')
+  for (const render of ['values', 'formulas', 'cells']) {
+    assert.equal(read(html, { query: { sheet: 'Budget', range: 'A1:C3', render } }).sheets.stale, true, `render ${render}`)
+    assert.equal('stale' in read(html, { query: { sheet: 'Styled', range: 'A1:C3', render } }).sheets, false)
+  }
+})
+
 test('a query the codec cannot answer is refused', () => {
   const html = twoTabs()
   const refuses = (extra, code) => {
